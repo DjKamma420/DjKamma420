@@ -1,0 +1,64 @@
+# Inert here. Only move to .github/workflows/refresh-profile.yml after owner approval.
+name: Refresh crimson profile drawings
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 5 * * *'
+permissions: {}
+concurrency:
+  group: crimson-profile-catalogue
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.repository == 'DjKamma420/DjKamma420' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Require this exact profile to be public
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request
+          url = 'https://api.github.com/repos/DjKamma420/DjKamma420'
+          q = urllib.request.Request(url, headers={'User-Agent':'crimson-profile-preflight'})
+          with urllib.request.urlopen(q, timeout=10) as r:
+              if r.status != 200 or r.geturl() != url:
+                  raise SystemExit('Could not confirm public profile.')
+              data = json.load(r)
+          if (data.get('full_name') != 'DjKamma420/DjKamma420' or
+              data.get('visibility') != 'public' or data.get('private') is not False or
+              data.get('archived') is not False or data.get('owner', {}).get('id') != 320271127):
+              raise SystemExit('Profile deployment is not eligible.')
+          PY
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # official v6 commit verified 2026-12-25
+        with:
+          fetch-depth: 1
+      - name: Test and render approved public projects
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 -m unittest discover -s tests -p 'test_profile.py' -v
+          python3 tools/refresh.py
+      - name: Commit only when approved profile outputs changed
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess
+          prefix = "assets/crimson-cad/"
+          fixed = ["identity.svg", "badges.svg", "section-a.svg", "section-b.svg", "push-register.svg",
+                   "identity-mobile.svg", "badges-mobile.svg", "section-a-mobile.svg",
+                   "section-b-mobile.svg", "push-register-mobile.svg"]
+          permitted = {"README.md", *(prefix + n for n in fixed),
+                       *(prefix + f"record-{i:02d}.svg" for i in range(1, 9))}
+          tracked = set(subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0"))
+          paths = sorted(n for n in permitted if pathlib.Path(n).is_file() or n in tracked)
+          subprocess.run(["git", "add", "-A", "--", *paths], check=True)
+          staged = set(subprocess.check_output(["git", "diff", "--cached", "--name-only", "-z"]).decode().split("\0")) - {""}
+          if not staged <= permitted:
+              raise SystemExit("Unexpected staged path; refusing to publish.")
+          PY
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh crimson project drawings'
+          git push origin HEAD:main

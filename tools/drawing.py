@@ -411,6 +411,11 @@ def materialize(rows,base,as_of=None):
     imgs.update({f"record-{i:02d}.svg":card(v,i) for i,v in enumerate(rows,1)})
     for name,value in imgs.items():
         dest=assets/name;tmp=dest.with_suffix(".tmp");tmp.write_text(value,encoding="utf-8");tmp.replace(dest)
-    tmp=base/'README.md.tmp';tmp.write_text(readme(rows),encoding="utf-8");tmp.replace(base/'README.md')
+    readme_path=base/'README.md'
+    # The explicitly selected theme-aware banner is a standalone profile.
+    # Preserve it during catalogue refreshes, while continuing to update legacy assets.
+    marker="<!-- crimson-banner: theme-aware -->"
+    if not readme_path.exists() or marker not in readme_path.read_text(encoding="utf-8"):
+        tmp=base/'README.md.tmp';tmp.write_text(readme(rows),encoding="utf-8");tmp.replace(readme_path)
     for p in assets.glob("record-[0-9][0-9].svg"):
         if p.name not in imgs:p.unlink()
